@@ -1,4 +1,44 @@
-'use strict';const $=id=>document.getElementById(id),D=window.CLINIC_DEPARTMENTS,E=window.CLINIC_ENTRIES;let stream='',mode='all';function get(k,d){try{return JSON.parse(localStorage.getItem('clinic-'+k))??d}catch{return d}}function put(k,v){try{localStorage.setItem('clinic-'+k,JSON.stringify(v))}catch{}}function el(tag,t,cls){let n=document.createElement(tag);n.textContent=t;if(cls)n.className=cls;return n}function btn(t,fn){let n=el('button',t);n.onclick=fn;return n}function render(){let q=$('search').value.trim().toLowerCase();$('detail').hidden=true;$('departments').replaceChildren();$('results').replaceChildren();let show=mode==='all'&&!stream&&!q;$('sectionTitle').textContent=show?'14 training departments':mode==='saved'?'Bookmarks':mode==='recent'?'Recently viewed':stream?D.find(x=>x[0]===stream)[1]:'Search results';if(show){for(let [id,name,desc] of D){let b=btn('',()=>{stream=id;render()});b.className='tile';b.append(el('span',id,'code'),el('strong',name),el('small',desc),el('small',E.filter(x=>x.stream===id).length+' entries'));$('departments').append(b)}return}let a=E.filter(x=>(!stream||x.stream===stream)&&(!q||[x.id,x.title,...(x.keywords||[]),...(x.sections||[]).map(s=>s.text)].join(' ').toLowerCase().includes(q)));if(mode==='saved')a=a.filter(x=>get('saved',[]).includes(x.id));if(mode==='recent'){let ids=get('recent',[]);a=a.filter(x=>ids.includes(x.id)).sort((x,y)=>ids.indexOf(x.id)-ids.indexOf(y.id))}if(!a.length)$('results').append(el('p',q?'No matching reviewed entries.':'No entries yet. Completed, reviewed learning topics will be added here.'));for(let x of a){let n=el('div','','entry');n.append(el('small',x.id+' · '+x.stream),el('h3',x.title),btn('Read topic',()=>detail(x)));$('results').append(n)}}function detail(x){let n=$('detail');n.replaceChildren();n.hidden=false;let ids=get('recent',[]).filter(i=>i!==x.id);put('recent',[x.id,...ids].slice(0,30));let save=btn(get('saved',[]).includes(x.id)?'Remove bookmark':'Bookmark',()=>{let a=get('saved',[]);put('saved',a.includes(x.id)?a.filter(i=>i!==x.id):[...a,x.id]);save.textContent=get('saved',[]).includes(x.id)?'Remove bookmark':'Bookmark'});n.append(btn('Back',render),save,el('h2',x.title),el('small',x.id+' · Reviewed: '+(x.reviewed||'Not recorded')));for(let s of x.sections||[])n.append(el('h3',s.heading),el('p',s.text));for(let r of x.references||[]){try{let u=new URL(r.url);if(u.protocol==='https:'){let a=el('a',r.label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';n.append(a,el('p',''))}}catch{}}n.scrollIntoView({behavior:'smooth'})}for(let id of ['all','saved','recent'])$(id).onclick=()=>{stream='';mode=id;$('search').value='';render()};$('search').oninput=()=>{stream='';mode='all';render()};$('tracker').onclick=()=>{$('trackerPanel').hidden=!$('trackerPanel').hidden};function tracker(){let u=get('tracker','');$('trackerUrl').value=u;$('openTracker').hidden=!u;if(u)$('openTracker').href=u} $('saveTracker').onclick=()=>{let u=$('trackerUrl').value.trim();try{let v=new URL(u);if(v.origin!=='https://docs.google.com'||!/^\/spreadsheets\/d\/[\w-]+/.test(v.pathname))throw 0;put('tracker',v.href);tracker()}catch{alert('Enter a valid Google Sheets URL.')}};tracker();render();if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='Offline cache prepared'}).catch(()=>{$('offline').textContent='Offline setup unavailable'})}
+'use strict';const $=id=>document.getElementById(id),D=window.CLINIC_DEPARTMENTS,E=window.CLINIC_ENTRIES;let stream='',mode='all';function get(k,d){try{return JSON.parse(localStorage.getItem('clinic-'+k))??d}catch{return d}}function put(k,v){try{localStorage.setItem('clinic-'+k,JSON.stringify(v))}catch{}}function el(tag,t,cls){let n=document.createElement(tag);n.textContent=t;if(cls)n.className=cls;return n}function btn(t,fn){let n=el('button',t);n.onclick=fn;return n}function render(){let q=$('search').value.trim().toLowerCase();$('detail').hidden=true;$('departments').replaceChildren();$('results').replaceChildren();let show=mode==='all'&&!stream&&!q;$('sectionTitle').textContent=show?'14 training departments':mode==='saved'?'Bookmarks':mode==='recent'?'Recently viewed':stream?D.find(x=>x[0]===stream)[1]:'Search results';if(show){for(let [id,name,desc] of D){let b=btn('',()=>{stream=id;render()});b.className='tile';b.append(el('span',id,'code'),el('strong',name),el('small',desc),el('small',E.filter(x=>x.stream===id).length+' entries'));$('departments').append(b)}return}let a=E.filter(x=>(!stream||x.stream===stream)&&(!q||[x.id,x.title,...(x.keywords||[]),...(x.sections||[]).map(s=>s.text)].join(' ').toLowerCase().includes(q)));if(mode==='saved')a=a.filter(x=>get('saved',[]).includes(x.id));if(mode==='recent'){let ids=get('recent',[]);a=a.filter(x=>ids.includes(x.id)).sort((x,y)=>ids.indexOf(x.id)-ids.indexOf(y.id))}if(!a.length)$('results').append(el('p',q?'No matching reviewed entries.':'No entries yet. Completed, reviewed learning topics will be added here.'));for(let x of a){let n=el('div','','entry');n.append(el('small',x.id+' · '+x.stream),el('h3',x.title),btn('Read topic',()=>detail(x)));$('results').append(n)}}
+// Render plain-text educational notes safely; preserve clinical wording and units.
+function clinicalPoints(value){
+ const text=String(value??'').replace(/\r\n?/g,'\n').trim();
+ if(!text)return [];
+ const out=[];
+ for(const line of text.split(/\n+/)){
+  const clean=line.trim().replace(/^(?:[•●▪*-]\s+|\d+[.)]\s+)/u,'');
+  if(!clean)continue;
+  // Explicit lines are preferred; older prose is split at conservative sentence boundaries.
+  const parts=clean.split(/(?<=;)\s+|(?<=[.!?])\s+(?=[A-Z\u0C80-\u0CFF])/u);
+  let pending='';
+  for(const part of parts){
+   pending+=(pending?' ':'')+part;
+   if(/(?:\b(?:Dr|Mr|Mrs|Ms|Prof|vs|approx|Fig|No|e\.g|i\.e|et al|H|S|E|U)\.|\b[A-Z]\.)$/i.test(pending))continue;
+   out.push(pending);pending='';
+  }
+  if(pending)out.push(pending);
+ }
+ return out;
+}
+function renderSection(section){
+ const heading=String(section.heading??'');const key=heading.toLowerCase();
+ const wrap=el('section','','clinical-section');
+ if(key==='red flags')wrap.classList.add('clinical-alert');
+ if(key==='clinical pearls')wrap.classList.add('clinical-pearls');
+ wrap.append(el('h3',heading));
+ const points=clinicalPoints(section.text);
+ const list=el(/^(management|prescription|investigations|follow-up|differential diagnoses)$/.test(key)?'ol':'ul','','clinical-points');
+ for(const point of points){const item=el('li','');
+  if(key==='references'){
+   const re=/https?:\/\/[^\s<>]+/g;let start=0;
+   for(const match of point.matchAll(re)){const url=match[0].replace(/[.,;:)]+$/,'');item.append(document.createTextNode(point.slice(start,match.index)));const a=el('a',url);a.href=url;a.target='_blank';a.rel='noopener noreferrer';item.append(a);start=match.index+url.length;}
+   item.append(document.createTextNode(point.slice(start)));
+  }else item.textContent=point;
+  list.append(item);
+ }
+ wrap.append(list);return wrap;
+}
+
+function detail(x){let n=$('detail');n.replaceChildren();n.hidden=false;let ids=get('recent',[]).filter(i=>i!==x.id);put('recent',[x.id,...ids].slice(0,30));let save=btn(get('saved',[]).includes(x.id)?'Remove bookmark':'Bookmark',()=>{let a=get('saved',[]);put('saved',a.includes(x.id)?a.filter(i=>i!==x.id):[...a,x.id]);save.textContent=get('saved',[]).includes(x.id)?'Remove bookmark':'Bookmark'});n.append(btn('Back',render),save,el('h2',x.title),el('small',x.id+' · Reviewed: '+(x.reviewed||'Not recorded')));for(let s of x.sections||[])n.append(renderSection(s));for(let r of x.references||[]){try{let u=new URL(r.url);if(u.protocol==='https:'){let a=el('a',r.label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';n.append(a,el('p',''))}}catch{}}n.scrollIntoView({behavior:'smooth'})}for(let id of ['all','saved','recent'])$(id).onclick=()=>{stream='';mode=id;$('search').value='';render()};$('search').oninput=()=>{stream='';mode='all';render()};$('tracker').onclick=()=>{$('trackerPanel').hidden=!$('trackerPanel').hidden};function tracker(){let u=get('tracker','');$('trackerUrl').value=u;$('openTracker').hidden=!u;if(u)$('openTracker').href=u} $('saveTracker').onclick=()=>{let u=$('trackerUrl').value.trim();try{let v=new URL(u);if(v.origin!=='https://docs.google.com'||!/^\/spreadsheets\/d\/[\w-]+/.test(v.pathname))throw 0;put('tracker',v.href);tracker()}catch{alert('Enter a valid Google Sheets URL.')}};tracker();render();if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='Offline cache prepared'}).catch(()=>{$('offline').textContent='Offline setup unavailable'})}
 
 // Public educational library only. Private tracker is never queried or transmitted.
 const LIBRARY_ID='10D9qdrovxAWFjVrlw3pNZCUWoWWoeVjtgXdEVIg9Y5w';
